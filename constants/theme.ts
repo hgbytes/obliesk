@@ -1,29 +1,43 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Minimal black & white theme for Obliesk.
  */
 
 import { Platform } from 'react-native';
 
-const tintColorLight = '#0a7ea4';
-const tintColorDark = '#fff';
-
 export const Colors = {
   light: {
-    text: '#11181C',
-    background: '#fff',
-    tint: tintColorLight,
-    icon: '#687076',
-    tabIconDefault: '#687076',
-    tabIconSelected: tintColorLight,
+    text: '#000000',
+    textSecondary: '#666666',
+    background: '#FFFFFF',
+    surface: '#F5F5F5',
+    border: '#E0E0E0',
+    tint: '#000000',
+    icon: '#666666',
+    tabIconDefault: '#999999',
+    tabIconSelected: '#000000',
+    // status
+    red: '#D32F2F',
+    yellow: '#F9A825',
+    green: '#388E3C',
+    blue: '#1976D2',
+    white: '#FFFFFF',
   },
   dark: {
-    text: '#ECEDEE',
-    background: '#151718',
-    tint: tintColorDark,
-    icon: '#9BA1A6',
-    tabIconDefault: '#9BA1A6',
-    tabIconSelected: tintColorDark,
+    text: '#FFFFFF',
+    textSecondary: '#999999',
+    background: '#000000',
+    surface: '#111111',
+    border: '#222222',
+    tint: '#FFFFFF',
+    icon: '#999999',
+    tabIconDefault: '#666666',
+    tabIconSelected: '#FFFFFF',
+    // status
+    red: '#EF5350',
+    yellow: '#FFEE58',
+    green: '#66BB6A',
+    blue: '#42A5F5',
+    white: '#FFFFFF',
   },
 };
 

@@ -1,98 +1,263 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
-
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Colors } from '@/constants/theme';
+import { crashes, projects, trendData } from '@/data/mock';
+import { IconSymbol } from '@/components/ui/icon-symbol';
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const colorScheme = useColorScheme() ?? 'light';
+  const c = Colors[colorScheme];
+  const router = useRouter();
+  const [selectedProject, setSelectedProject] = useState(projects[0]);
+  const [showPicker, setShowPicker] = useState(false);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const crashesToday = crashes.filter((cr) => cr.status === 'new').length;
+  const affectedUsers = crashes.reduce((sum, cr) => sum + cr.userCount, 0);
+  const activeSessions = 1247;
+
+  const statusColor = (status: string) => {
+    if (status === 'new') return c.red;
+    if (status === 'seen') return c.yellow;
+    return c.green;
+  };
+
+  const maxCount = Math.max(...trendData.map((d) => d.count));
+
+  return (
+    <ScrollView style={[styles.container, { backgroundColor: c.background }]}>
+      {/* Project Selector */}
+      <TouchableOpacity
+        style={[styles.projectSelector, { borderColor: c.border }]}
+        onPress={() => setShowPicker(!showPicker)}
+      >
+        <Text style={[styles.projectName, { color: c.text }]}>{selectedProject.name}</Text>
+        <IconSymbol name="chevron.down" size={16} color={c.textSecondary} />
+      </TouchableOpacity>
+
+      {showPicker && (
+        <View style={[styles.dropdown, { backgroundColor: c.surface, borderColor: c.border }]}>
+          {projects.map((p) => (
+            <TouchableOpacity
+              key={p.id}
+              style={[styles.dropdownItem, { borderBottomColor: c.border }]}
+              onPress={() => {
+                setSelectedProject(p);
+                setShowPicker(false);
+              }}
+            >
+              <Text style={[styles.dropdownText, { color: c.text }]}>{p.name}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {/* Metric Cards */}
+      <View style={styles.metricsRow}>
+        <View style={[styles.metricCard, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Text style={[styles.metricValue, { color: c.red }]}>{crashesToday}</Text>
+          <Text style={[styles.metricLabel, { color: c.textSecondary }]}>Crashes Today</Text>
+        </View>
+        <View style={[styles.metricCard, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Text style={[styles.metricValue, { color: c.text }]}>{affectedUsers}</Text>
+          <Text style={[styles.metricLabel, { color: c.textSecondary }]}>Affected Users</Text>
+        </View>
+        <View style={[styles.metricCard, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Text style={[styles.metricValue, { color: c.text }]}>{activeSessions}</Text>
+          <Text style={[styles.metricLabel, { color: c.textSecondary }]}>Active Sessions</Text>
+        </View>
+      </View>
+
+      {/* 7-Day Trend Chart */}
+      <View style={[styles.section, { borderColor: c.border }]}>
+        <Text style={[styles.sectionTitle, { color: c.text }]}>7-Day Crash Trend</Text>
+        <View style={styles.chart}>
+          {trendData.map((d, i) => (
+            <View key={i} style={styles.chartBar}>
+              <View
+                style={[
+                  styles.bar,
+                  {
+                    height: (d.count / maxCount) * 100,
+                    backgroundColor: c.text,
+                  },
+                ]}
+              />
+              <Text style={[styles.chartLabel, { color: c.textSecondary }]}>{d.day}</Text>
+              <Text style={[styles.chartValue, { color: c.textSecondary }]}>{d.count}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* Recent Crashes */}
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: c.text }]}>Recent Crashes</Text>
+        {crashes.slice(0, 4).map((crash) => (
+          <TouchableOpacity
+            key={crash.id}
+            style={[styles.crashCard, { borderColor: c.border, backgroundColor: c.surface }]}
+            onPress={() =>
+              router.push({ pathname: '/(tabs)/crash-detail', params: { id: crash.id } })
+            }
+          >
+            <View style={styles.crashCardHeader}>
+              <View style={[styles.statusDot, { backgroundColor: statusColor(crash.status) }]} />
+              <Text style={[styles.crashName, { color: c.text }]} numberOfLines={1}>
+                {crash.errorName}
+              </Text>
+              {crash.hasReplay && <Text style={styles.replayBadge}>🎬</Text>}
+            </View>
+            <Text style={[styles.crashPath, { color: c.textSecondary }]} numberOfLines={1}>
+              {crash.nodePath}
+            </Text>
+            <View style={styles.crashMeta}>
+              <Text style={[styles.crashTime, { color: c.textSecondary }]}>{crash.timeAgo}</Text>
+              <Text style={[styles.crashUsers, { color: c.textSecondary }]}>
+                {crash.userCount} users
+              </Text>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={{ height: 32 }} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    padding: 16,
+  },
+  projectSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 16,
+  },
+  projectName: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  dropdown: {
+    borderWidth: 1,
+    borderRadius: 8,
+    marginTop: -8,
+    marginBottom: 16,
+    overflow: 'hidden',
+  },
+  dropdownItem: {
+    padding: 12,
+    borderBottomWidth: 1,
+  },
+  dropdownText: {
+    fontSize: 15,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 20,
+  },
+  metricCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    alignItems: 'center',
+  },
+  metricValue: {
+    fontSize: 24,
+    fontWeight: '700',
+  },
+  metricLabel: {
+    fontSize: 11,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  section: {
+    marginBottom: 20,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    marginBottom: 12,
+  },
+  chart: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    height: 140,
+    paddingTop: 20,
+  },
+  chartBar: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  bar: {
+    width: 20,
+    borderRadius: 4,
+    minHeight: 4,
+  },
+  chartLabel: {
+    fontSize: 11,
+    marginTop: 6,
+  },
+  chartValue: {
+    fontSize: 10,
+    marginTop: 2,
+  },
+  crashCard: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  crashCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginBottom: 4,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  crashName: {
+    fontSize: 15,
+    fontWeight: '600',
+    flex: 1,
+  },
+  replayBadge: {
+    fontSize: 14,
+  },
+  crashPath: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+    marginBottom: 6,
+    marginLeft: 16,
+  },
+  crashMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginLeft: 16,
+  },
+  crashTime: {
+    fontSize: 12,
+  },
+  crashUsers: {
+    fontSize: 12,
   },
 });
