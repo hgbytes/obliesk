@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  Share,
+  Alert,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { replays } from '@/data/mock';
+import { fetchReplayById, type Replay } from '@/services/backend';
 
 const MARKER_COLORS: Record<string, string> = {
   scene: '#1976D2',
@@ -25,17 +27,42 @@ export default function ReplayViewerScreen() {
   const [speed, setSpeed] = useState<number>(1);
   const [showInputLog, setShowInputLog] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [replay, setReplay] = useState<Replay | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const replay = replays.find((r) => r.id === id);
+  useEffect(() => {
+    if (!id) return;
+    const loadReplay = async () => {
+      try {
+        const data = await fetchReplayById(id);
+        setReplay(data);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load replay');
+      }
+    };
+    loadReplay();
+  }, [id]);
+
   if (!replay) {
     return (
       <View style={[styles.container, { backgroundColor: c.background }]}>
-        <Text style={{ color: c.text, padding: 16 }}>Replay not found.</Text>
+        <Text style={{ color: c.text, padding: 16 }}>{error ?? 'Loading replay...'}</Text>
       </View>
     );
   }
 
   const maxTime = replay.markers[replay.markers.length - 1]?.time ?? 30;
+
+  const onShareReplay = async () => {
+    try {
+      await Share.share({
+        message: `${replay.gameName} replay\n${replay.crashTitle}\nDuration: ${replay.duration}`,
+      });
+    } catch {
+      Alert.alert('Share failed', 'Unable to open share sheet.');
+    }
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: c.background }]}>
@@ -184,7 +211,10 @@ export default function ReplayViewerScreen() {
             ))}
           </View>
 
-          <TouchableOpacity style={[styles.controlBtn, { borderColor: c.border }]}>
+          <TouchableOpacity
+            style={[styles.controlBtn, { borderColor: c.border }]}
+            onPress={onShareReplay}
+          >
             <Text style={[styles.controlText, { color: c.text }]}>Share</Text>
           </TouchableOpacity>
         </View>

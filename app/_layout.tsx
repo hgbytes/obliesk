@@ -1,10 +1,13 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { ActivityIndicator, View } from 'react-native';
+import { useEffect } from 'react';
 import 'react-native-reanimated';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
+import { AuthProvider, useAuth } from '@/contexts/auth-context';
 
 const OblieSkLight = {
   ...DefaultTheme,
@@ -35,12 +38,50 @@ export const unstable_settings = {
 };
 
 export default function RootLayout() {
+  return (
+    <AuthProvider>
+      <RootNavigation />
+    </AuthProvider>
+  );
+}
+
+function RootNavigation() {
   const colorScheme = useColorScheme();
+  const { isAuthenticated, isLoading } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (isLoading) return;
+    const inAuthFlow = pathname === '/login' || pathname === '/register';
+
+    if (!isAuthenticated && !inAuthFlow) {
+      router.replace('/login');
+      return;
+    }
+
+    if (isAuthenticated && inAuthFlow) {
+      router.replace('/(tabs)');
+    }
+  }, [isAuthenticated, isLoading, pathname, router]);
+
+  if (isLoading) {
+    return (
+      <ThemeProvider value={colorScheme === 'dark' ? OblieSkDark : OblieSkLight}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator size="small" color={Colors[colorScheme ?? 'light'].tint} />
+        </View>
+        <StatusBar style="auto" />
+      </ThemeProvider>
+    );
+  }
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? OblieSkDark : OblieSkLight}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="login" options={{ headerShown: false }} />
+        <Stack.Screen name="register" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       </Stack>
       <StatusBar style="auto" />

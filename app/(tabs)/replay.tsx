@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -9,15 +9,31 @@ import {
 import { useRouter } from 'expo-router';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { replays } from '@/data/mock';
+import { fetchReplays, type Replay } from '@/services/backend';
 
 export default function ReplayScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const c = Colors[colorScheme];
   const router = useRouter();
+  const [replays, setReplays] = useState<Replay[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadReplays = async () => {
+      try {
+        const data = await fetchReplays();
+        setReplays(data);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load replays');
+      }
+    };
+    loadReplays();
+  }, []);
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: c.background }]}>
+      {!!error && <Text style={[styles.errorText, { color: c.red }]}>{error}</Text>}
       {replays.map((replay) => (
         <TouchableOpacity
           key={replay.id}
@@ -42,6 +58,9 @@ export default function ReplayScreen() {
           </View>
         </TouchableOpacity>
       ))}
+      {!error && replays.length === 0 && (
+        <Text style={[styles.emptyText, { color: c.textSecondary }]}>No replays found.</Text>
+      )}
       <View style={{ height: 32 }} />
     </ScrollView>
   );
@@ -91,5 +110,13 @@ const styles = StyleSheet.create({
   },
   duration: {
     fontSize: 12,
+  },
+  errorText: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  emptyText: {
+    fontSize: 13,
+    marginTop: 8,
   },
 });

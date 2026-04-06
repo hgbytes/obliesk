@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -6,13 +6,16 @@ import {
   StyleSheet,
   TouchableOpacity,
   Switch,
-  TextInput,
-  Alert,
 } from 'react-native';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { alertEvents, alertRules } from '@/data/mock';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import {
+  fetchAlertEvents,
+  fetchAlertRules,
+  type AlertEvent,
+  type AlertRule,
+} from '@/services/backend';
 
 const CHANNEL_ICONS: Record<string, string> = {
   push: '📱',
@@ -23,8 +26,27 @@ const CHANNEL_ICONS: Record<string, string> = {
 export default function AlertsScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const c = Colors[colorScheme];
-  const [rules, setRules] = useState(alertRules);
+  const [rules, setRules] = useState<AlertRule[]>([]);
+  const [events, setEvents] = useState<AlertEvent[]>([]);
   const [showNewRule, setShowNewRule] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadAlerts = async () => {
+      try {
+        const [eventsData, rulesData] = await Promise.all([
+          fetchAlertEvents(),
+          fetchAlertRules(),
+        ]);
+        setEvents(eventsData);
+        setRules(rulesData);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load alerts');
+      }
+    };
+    loadAlerts();
+  }, []);
 
   const toggleRule = (id: string) => {
     setRules((prev) =>
@@ -36,7 +58,8 @@ export default function AlertsScreen() {
     <ScrollView style={[styles.container, { backgroundColor: c.background }]}>
       {/* Active Alerts Feed */}
       <Text style={[styles.sectionTitle, { color: c.text }]}>Recent Alerts</Text>
-      {alertEvents.map((event) => (
+      {!!error && <Text style={[styles.errorText, { color: c.red }]}>{error}</Text>}
+      {events.map((event) => (
         <View
           key={event.id}
           style={[styles.alertCard, { borderColor: c.border, backgroundColor: c.surface }]}
@@ -200,5 +223,9 @@ const styles = StyleSheet.create({
   },
   ruleChannel: {
     fontSize: 12,
+  },
+  errorText: {
+    fontSize: 12,
+    marginBottom: 8,
   },
 });

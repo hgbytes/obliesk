@@ -1,25 +1,236 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
+  TextInput,
   TouchableOpacity,
   Switch,
   Alert,
+  Linking,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { projects, teamMembers } from '@/data/mock';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { useAuth } from '@/contexts/auth-context';
+import {
+  createProject,
+  createTeamMember,
+  deleteTeamMember,
+  fetchProjects,
+  fetchTeamMembers,
+  updateTeamMember,
+  type Project,
+  type TeamMember,
+} from '@/services/backend';
 
 export default function SettingsScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const c = Colors[colorScheme];
-  const [selectedProject, setSelectedProject] = useState(projects[0]);
+  const { logout } = useAuth();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(true);
   const [emailEnabled, setEmailEnabled] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isWorking, setIsWorking] = useState(false);
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberRole, setMemberRole] = useState<TeamMember['role']>('member');
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+
+  const loadProjects = useCallback(async () => {
+    const data = await fetchProjects();
+    setProjects(data);
+    if (!selectedProject && data.length > 0) {
+      setSelectedProject(data[0]);
+    }
+  }, [selectedProject]);
+
+  const loadTeamMembers = useCallback(async (projectId: string) => {
+    const members = await fetchTeamMembers(projectId);
+    setTeamMembers(members);
+  }, []);
+
+  useEffect(() => {
+    const init = async () => {
+      try {
+        await loadProjects();
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load projects');
+      }
+    };
+    init();
+  }, [loadProjects]);
+
+  useEffect(() => {
+    if (!selectedProject) return;
+    const initTeam = async () => {
+      try {
+        await loadTeamMembers(selectedProject.id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load team members');
+      }
+    };
+    initTeam();
+  }, [loadTeamMembers, selectedProject]);
+
+  const onAddProject = async () => {
+    const projectName = `Demo Project ${new Date().toLocaleTimeString()}`;
+    setIsWorking(true);
+    try {
+      const created = await createProject(projectName);
+      await loadProjects();
+      setSelectedProject(created);
+      setShowProjectPicker(false);
+      Alert.alert('Project Added', `${projectName} created.`);
+    } catch (e) {
+      Alert.alert('Add Project Failed', e instanceof Error ? e.message : 'Could not create project');
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  const resetMemberForm = () => {
+    setEditingMemberId(null);
+    setMemberName('');
+    setMemberEmail('');
+    setMemberRole('member');
+  };
+
+  const onInviteMember = async () => {
+    if (!selectedProject) {
+      Alert.alert('Select Project', 'Choose a project before inviting members.');
+      return;
+    }
+
+    let normalizedName = memberName.trim();
+    let normalizedEmail = memberEmail.trim().toLowerCase();
+    if (!normalizedName || !normalizedEmail) {
+      const suffix = Math.floor(Math.random() * 10000);
+      normalizedName = `Demo Member ${suffix}`;
+      normalizedEmail = `demo+${suffix}@obliesk.dev`;
+    }
+
+    setIsWorking(true);
+    try {
+      await createTeamMember(selectedProject.id, normalizedName, normalizedEmail, memberRole);
+      await loadTeamMembers(selectedProject.id);
+      resetMemberForm();
+      Alert.alert('Member Added', `${normalizedName} added to the team.`);
+    } catch (e) {
+      Alert.alert('Invite Failed', e instanceof Error ? e.message : 'Could not invite member');
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  const onEditMember = (member: TeamMember) => {
+    if (!selectedProject) return;
+    if (member.id.startsWith('u')) {
+      Alert.alert('Mock Member', 'Add a real member first, then edit it.');
+      return;
+    }
+    setEditingMemberId(member.id);
+    setMemberName(member.name);
+    setMemberEmail(member.email);
+    setMemberRole(member.role);
+  };
+
+  const onSaveMember = async () => {
+    if (!selectedProject || !editingMemberId) {
+      return;
+    }
+
+    const normalizedName = memberName.trim();
+    const normalizedEmail = memberEmail.trim().toLowerCase();
+    if (!normalizedName || !normalizedEmail) {
+      Alert.alert('Missing Details', 'Name and email are required.');
+      return;
+    }
+
+    setIsWorking(true);
+    try {
+      await updateTeamMember(editingMemberId, {
+        name: normalizedName,
+        email: normalizedEmail,
+        role: memberRole,
+      });
+      await loadTeamMembers(selectedProject.id);
+      resetMemberForm();
+      Alert.alert('Member Updated', `${normalizedName} has been updated.`);
+    } catch (e) {
+      Alert.alert('Update Failed', e instanceof Error ? e.message : 'Could not update member');
+    } finally {
+      setIsWorking(false);
+    }
+  };
+
+  const onDeleteMember = async (member: TeamMember) => {
+    if (!selectedProject) return;
+    if (member.id.startsWith('u')) {
+      Alert.alert('Mock Member', 'Mock members cannot be removed from Firestore.');
+      return;
+    }
+
+    Alert.alert('Remove Member', `Remove ${member.name} from this project?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          setIsWorking(true);
+          try {
+            await deleteTeamMember(member.id);
+            await loadTeamMembers(selectedProject.id);
+            if (editingMemberId === member.id) {
+              resetMemberForm();
+            }
+          } catch (e) {
+            Alert.alert('Remove Failed', e instanceof Error ? e.message : 'Could not remove member');
+          } finally {
+            setIsWorking(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const onCopySnippet = async () => {
+    try {
+      await Clipboard.setStringAsync(sdkSnippet);
+      Alert.alert('Copied', 'SDK snippet copied to clipboard.');
+    } catch {
+      Alert.alert('Copy Failed', 'Unable to copy snippet to clipboard.');
+    }
+  };
+
+  const onOpenDocs = async () => {
+    const url = 'https://firebase.google.com/docs/firestore';
+    try {
+      const canOpen = await Linking.canOpenURL(url);
+      if (!canOpen) {
+        Alert.alert('Unavailable', 'Unable to open documentation link.');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Unavailable', 'Unable to open documentation link.');
+    }
+  };
+
+  const onLogout = async () => {
+    try {
+      await logout();
+    } catch (e) {
+      Alert.alert('Logout Failed', e instanceof Error ? e.message : 'Unable to log out.');
+    }
+  };
 
   const sdkSnippet = `# Add to your GDExtension project
 [dependencies]
@@ -38,7 +249,9 @@ add_child(obliesk)`;
         style={[styles.selector, { borderColor: c.border }]}
         onPress={() => setShowProjectPicker(!showProjectPicker)}
       >
-        <Text style={[styles.selectorText, { color: c.text }]}>{selectedProject.name}</Text>
+        <Text style={[styles.selectorText, { color: c.text }]}>
+          {selectedProject?.name ?? 'Select project'}
+        </Text>
         <IconSymbol name="chevron.down" size={16} color={c.textSecondary} />
       </TouchableOpacity>
 
@@ -58,12 +271,15 @@ add_child(obliesk)`;
           ))}
           <TouchableOpacity
             style={styles.dropdownItem}
-            onPress={() => Alert.alert('Add Project', 'Coming soon.')}
+            onPress={onAddProject}
+            disabled={isWorking}
           >
             <Text style={[styles.dropdownText, { color: c.textSecondary }]}>+ Add New Project</Text>
           </TouchableOpacity>
         </View>
       )}
+
+      {!!error && <Text style={[styles.errorText, { color: c.red }]}>{error}</Text>}
 
       {/* Team Members */}
       <Text style={[styles.sectionTitle, { color: c.text, marginTop: 24 }]}>Team</Text>
@@ -84,13 +300,98 @@ add_child(obliesk)`;
           <View style={[styles.roleBadge, { borderColor: c.border }]}>
             <Text style={[styles.roleText, { color: c.textSecondary }]}>{member.role}</Text>
           </View>
+          <TouchableOpacity
+            style={[styles.memberActionBtn, { borderColor: c.border }]}
+            onPress={() => onEditMember(member)}
+            disabled={isWorking}
+          >
+            <Text style={[styles.memberActionText, { color: c.text }]}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.memberActionBtn, { borderColor: c.red }]}
+            onPress={() => onDeleteMember(member)}
+            disabled={isWorking}
+          >
+            <Text style={[styles.memberActionText, { color: c.red }]}>Remove</Text>
+          </TouchableOpacity>
         </View>
       ))}
+
+      <View style={[styles.memberForm, { borderColor: c.border, backgroundColor: c.surface }]}>
+        <Text style={[styles.memberFormTitle, { color: c.text }]}>
+          {editingMemberId ? 'Edit Team Member' : 'Add Team Member'}
+        </Text>
+
+        <TextInput
+          value={memberName}
+          onChangeText={setMemberName}
+          placeholder="Member name"
+          placeholderTextColor={c.textSecondary}
+          style={[styles.memberInput, { borderColor: c.border, color: c.text, backgroundColor: c.background }]}
+        />
+        <TextInput
+          value={memberEmail}
+          onChangeText={setMemberEmail}
+          placeholder="Member email"
+          autoCapitalize="none"
+          keyboardType="email-address"
+          placeholderTextColor={c.textSecondary}
+          style={[styles.memberInput, { borderColor: c.border, color: c.text, backgroundColor: c.background }]}
+        />
+
+        <View style={styles.rolePickerRow}>
+          {(['owner', 'admin', 'member'] as TeamMember['role'][]).map((role) => {
+            const active = memberRole === role;
+            return (
+              <TouchableOpacity
+                key={role}
+                style={[
+                  styles.roleOption,
+                  {
+                    borderColor: active ? c.text : c.border,
+                    backgroundColor: active ? c.background : c.surface,
+                  },
+                ]}
+                onPress={() => setMemberRole(role)}
+                disabled={isWorking}
+              >
+                <Text style={[styles.roleOptionText, { color: c.text }]}>{role}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={styles.memberActionsRow}>
+          <TouchableOpacity
+            style={[styles.memberPrimaryBtn, { borderColor: c.border }]}
+            onPress={editingMemberId ? onSaveMember : onInviteMember}
+            disabled={isWorking}
+          >
+            <Text style={[styles.memberPrimaryText, { color: c.text }]}>
+              {isWorking ? 'Working...' : editingMemberId ? 'Save Member' : 'Add Member'}
+            </Text>
+          </TouchableOpacity>
+
+          {editingMemberId && (
+            <TouchableOpacity
+              style={[styles.memberSecondaryBtn, { borderColor: c.border }]}
+              onPress={resetMemberForm}
+              disabled={isWorking}
+            >
+              <Text style={[styles.memberSecondaryText, { color: c.textSecondary }]}>Cancel</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
       <TouchableOpacity
         style={[styles.inviteBtn, { borderColor: c.border }]}
-        onPress={() => Alert.alert('Invite', 'Coming soon.')}
+        onPress={onInviteMember}
+        disabled={isWorking}
       >
-        <Text style={[styles.inviteBtnText, { color: c.text }]}>+ Invite by Email</Text>
+        <Text style={[styles.inviteBtnText, { color: c.text }]}>
+          {isWorking ? 'Working...' : '+ Quick Add Demo Member'}
+        </Text>
       </TouchableOpacity>
 
       {/* SDK Setup */}
@@ -100,7 +401,7 @@ add_child(obliesk)`;
       </View>
       <TouchableOpacity
         style={[styles.copyBtn, { borderColor: c.border }]}
-        onPress={() => Alert.alert('Copied!', 'SDK snippet copied to clipboard.')}
+        onPress={onCopySnippet}
       >
         <Text style={[styles.copyBtnText, { color: c.text }]}>Copy Snippet</Text>
       </TouchableOpacity>
@@ -155,11 +456,18 @@ add_child(obliesk)`;
       {/* Docs */}
       <TouchableOpacity
         style={[styles.linkRow, { borderColor: c.border }]}
-        onPress={() => Alert.alert('Docs', 'Opening documentation...')}
+        onPress={onOpenDocs}
       >
         <IconSymbol name="doc.text.fill" size={18} color={c.textSecondary} />
         <Text style={[styles.linkText, { color: c.text }]}>Documentation & Support</Text>
         <IconSymbol name="chevron.right" size={16} color={c.textSecondary} />
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.logoutBtn, { borderColor: c.red }]}
+        onPress={onLogout}
+      >
+        <Text style={[styles.logoutText, { color: c.red }]}>Log Out</Text>
       </TouchableOpacity>
 
       <View style={{ height: 40 }} />
@@ -240,6 +548,77 @@ const styles = StyleSheet.create({
   },
   roleText: {
     fontSize: 11,
+    fontWeight: '500',
+  },
+  memberActionBtn: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  memberActionText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  memberForm: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 8,
+    marginBottom: 8,
+    gap: 10,
+  },
+  memberFormTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  memberInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  rolePickerRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  roleOption: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  roleOptionText: {
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'capitalize',
+  },
+  memberActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  memberPrimaryBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  memberPrimaryText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  memberSecondaryBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  memberSecondaryText: {
+    fontSize: 14,
     fontWeight: '500',
   },
   inviteBtn: {
@@ -331,5 +710,21 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: '500',
+  },
+  errorText: {
+    fontSize: 12,
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  logoutBtn: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 12,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  logoutText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

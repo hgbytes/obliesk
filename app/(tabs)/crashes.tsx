@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -9,8 +9,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { crashes } from '@/data/mock';
-import type { CrashEvent } from '@/data/mock';
+import { fetchCrashes, fetchProjects, type CrashEvent, type Project } from '@/services/backend';
 
 type Filter = 'all' | 'new' | 'resolved' | 'ignored';
 type Sort = 'recent' | 'users' | 'first';
@@ -27,8 +26,41 @@ export default function CrashesScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const c = Colors[colorScheme];
   const router = useRouter();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [crashes, setCrashes] = useState<CrashEvent[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('recent');
+
+  useEffect(() => {
+    const loadProjects = async () => {
+      try {
+        const projectList = await fetchProjects();
+        setProjects(projectList);
+        if (projectList.length > 0) {
+          setSelectedProjectId(projectList[0].id);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load projects');
+      }
+    };
+    loadProjects();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    const loadCrashes = async () => {
+      try {
+        const data = await fetchCrashes(selectedProjectId);
+        setCrashes(data);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load crashes');
+      }
+    };
+    loadCrashes();
+  }, [selectedProjectId]);
 
   const filtered = crashes.filter((crash) => {
     if (filter === 'all') return true;
@@ -38,7 +70,8 @@ export default function CrashesScreen() {
 
   const sorted = [...filtered].sort((a, b) => {
     if (sort === 'users') return b.userCount - a.userCount;
-    return 0; // mock data already sorted by recency
+    if (sort === 'first') return a.firstSeen.localeCompare(b.firstSeen);
+    return a.lastSeen.localeCompare(b.lastSeen) * -1;
   });
 
   const statusColor = (status: string) => {
@@ -64,6 +97,29 @@ export default function CrashesScreen() {
     <View style={[styles.container, { backgroundColor: c.background }]}>
       {/* Filter Bar */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar}>
+        {projects.map((project) => (
+          <TouchableOpacity
+            key={project.id}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: selectedProjectId === project.id ? c.text : c.surface,
+                borderColor: c.border,
+              },
+            ]}
+            onPress={() => setSelectedProjectId(project.id)}
+          >
+            <Text
+              style={[
+                styles.filterText,
+                { color: selectedProjectId === project.id ? c.background : c.textSecondary },
+              ]}
+            >
+              {project.name}
+            </Text>
+          </TouchableOpacity>
+        ))}
+        <View style={styles.filterSep} />
         {filters.map((f) => (
           <TouchableOpacity
             key={f.key}
@@ -113,6 +169,7 @@ export default function CrashesScreen() {
 
       {/* Crash List */}
       <ScrollView style={styles.list}>
+        {!!error && <Text style={[styles.errorText, { color: c.red }]}>{error}</Text>}
         {sorted.map((crash) => (
           <TouchableOpacity
             key={crash.id}
@@ -152,6 +209,9 @@ export default function CrashesScreen() {
             </View>
           </TouchableOpacity>
         ))}
+        {!error && sorted.length === 0 && (
+          <Text style={[styles.emptyText, { color: c.textSecondary }]}>No crashes found.</Text>
+        )}
         <View style={{ height: 32 }} />
       </ScrollView>
     </View>
@@ -243,5 +303,13 @@ const styles = StyleSheet.create({
   },
   meta: {
     fontSize: 12,
+  },
+  errorText: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  emptyText: {
+    fontSize: 13,
+    marginTop: 16,
   },
 });

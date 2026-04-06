@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -9,27 +9,78 @@ import {
 import { useRouter } from 'expo-router';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { crashes, projects, trendData } from '@/data/mock';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import {
+  fetchCrashes,
+  fetchOverview,
+  fetchProjects,
+  type CrashEvent,
+  type Project,
+  type TrendPoint,
+} from '@/services/backend';
 
 export default function HomeScreen() {
   const colorScheme = useColorScheme() ?? 'light';
   const c = Colors[colorScheme];
   const router = useRouter();
-  const [selectedProject, setSelectedProject] = useState(projects[0]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [crashes, setCrashes] = useState<CrashEvent[]>([]);
+  const [trendData, setTrendData] = useState<TrendPoint[]>([]);
+  const [activeSessions, setActiveSessions] = useState(0);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [showPicker, setShowPicker] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadProjects = async () => {
+      try {
+        setLoading(true);
+        const projectList = await fetchProjects();
+        setProjects(projectList);
+        if (projectList.length > 0) {
+          setSelectedProject(projectList[0]);
+        }
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load projects');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadProjects();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedProject) return;
+
+    const loadProjectData = async () => {
+      try {
+        const [projectCrashes, overview] = await Promise.all([
+          fetchCrashes(selectedProject.id),
+          fetchOverview(selectedProject.id),
+        ]);
+        setCrashes(projectCrashes);
+        setTrendData(overview.trend);
+        setActiveSessions(overview.activeSessions);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load dashboard data');
+      }
+    };
+
+    loadProjectData();
+  }, [selectedProject]);
 
   const crashesToday = crashes.filter((cr) => cr.status === 'new').length;
   const affectedUsers = crashes.reduce((sum, cr) => sum + cr.userCount, 0);
-  const activeSessions = 1247;
-
   const statusColor = (status: string) => {
     if (status === 'new') return c.red;
     if (status === 'seen') return c.yellow;
     return c.green;
   };
 
-  const maxCount = Math.max(...trendData.map((d) => d.count));
+  const maxCount = Math.max(...trendData.map((d) => d.count), 1);
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: c.background }]}>
@@ -38,7 +89,9 @@ export default function HomeScreen() {
         style={[styles.projectSelector, { borderColor: c.border }]}
         onPress={() => setShowPicker(!showPicker)}
       >
-        <Text style={[styles.projectName, { color: c.text }]}>{selectedProject.name}</Text>
+        <Text style={[styles.projectName, { color: c.text }]}>
+          {selectedProject?.name ?? 'Select project'}
+        </Text>
         <IconSymbol name="chevron.down" size={16} color={c.textSecondary} />
       </TouchableOpacity>
 
@@ -58,6 +111,9 @@ export default function HomeScreen() {
           ))}
         </View>
       )}
+
+      {loading && <Text style={[styles.statusText, { color: c.textSecondary }]}>Loading dashboard...</Text>}
+      {!!error && <Text style={[styles.errorText, { color: c.red }]}>{error}</Text>}
 
       {/* Metric Cards */}
       <View style={styles.metricsRow}>
@@ -217,6 +273,14 @@ const styles = StyleSheet.create({
   chartValue: {
     fontSize: 10,
     marginTop: 2,
+  },
+  statusText: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  errorText: {
+    fontSize: 12,
+    marginBottom: 8,
   },
   crashCard: {
     borderWidth: 1,

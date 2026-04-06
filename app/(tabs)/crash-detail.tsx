@@ -1,15 +1,23 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
+  Alert,
+  Share,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Colors } from '@/constants/theme';
-import { crashes, replays } from '@/data/mock';
+import {
+  fetchCrashById,
+  fetchReplays,
+  updateCrashStatus,
+  type CrashEvent,
+  type Replay,
+} from '@/services/backend';
 
 type Tab = 'trace' | 'scene' | 'context' | 'replay';
 
@@ -19,17 +27,36 @@ export default function CrashDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [activeTab, setActiveTab] = useState<Tab>('trace');
+  const [crash, setCrash] = useState<CrashEvent | null>(null);
+  const [replay, setReplay] = useState<Replay | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
-  const crash = crashes.find((cr) => cr.id === id);
+  useEffect(() => {
+    if (!id) return;
+    const loadCrash = async () => {
+      try {
+        const [crashData, replayList] = await Promise.all([
+          fetchCrashById(id),
+          fetchReplays(),
+        ]);
+        setCrash(crashData);
+        setReplay(replayList.find((r) => r.crashId === id) ?? null);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load crash detail');
+      }
+    };
+    loadCrash();
+  }, [id]);
+
   if (!crash) {
     return (
       <View style={[styles.container, { backgroundColor: c.background }]}>
-        <Text style={{ color: c.text, padding: 16 }}>Crash not found.</Text>
+        <Text style={{ color: c.text, padding: 16 }}>{error ?? 'Loading crash...'}</Text>
       </View>
     );
   }
-
-  const replay = replays.find((r) => r.crashId === crash.id);
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'trace', label: 'Trace' },
@@ -45,6 +72,30 @@ export default function CrashDetailScreen() {
   };
 
   const platformPercent = 100 / crash.platforms.length;
+
+  const onUpdateStatus = async (nextStatus: 'resolved' | 'ignored') => {
+    if (isUpdatingStatus) return;
+    setIsUpdatingStatus(true);
+    try {
+      await updateCrashStatus(crash.id, nextStatus);
+      setCrash({ ...crash, status: nextStatus });
+      Alert.alert('Updated', `Crash marked as ${nextStatus}.`);
+    } catch (e) {
+      Alert.alert('Failed', e instanceof Error ? e.message : 'Unable to update crash status');
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const onShareCrash = async () => {
+    try {
+      await Share.share({
+        message: `${crash.errorName}\n${crash.errorMessage}\nScene: ${crash.scenePath}\nNode: ${crash.nodePath}`,
+      });
+    } catch {
+      Alert.alert('Share failed', 'Unable to open share sheet.');
+    }
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: c.background }]}>
@@ -202,13 +253,26 @@ export default function CrashDetailScreen() {
 
       {/* Bottom Action Bar */}
       <View style={[styles.actionBar, { backgroundColor: c.surface, borderTopColor: c.border }]}>
-        <TouchableOpacity style={[styles.actionBtn, { borderColor: c.green }]}>
-          <Text style={[styles.actionText, { color: c.green }]}>Resolve</Text>
+        <TouchableOpacity
+          style={[styles.actionBtn, { borderColor: c.green }]}
+          onPress={() => onUpdateStatus('resolved')}
+          disabled={isUpdatingStatus}
+        >
+          <Text style={[styles.actionText, { color: c.green }]}>
+            {isUpdatingStatus ? 'Updating...' : 'Resolve'}
+          </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.actionBtn, { borderColor: c.textSecondary }]}>
+        <TouchableOpacity
+          style={[styles.actionBtn, { borderColor: c.textSecondary }]}
+          onPress={() => onUpdateStatus('ignored')}
+          disabled={isUpdatingStatus}
+        >
           <Text style={[styles.actionText, { color: c.textSecondary }]}>Ignore</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.actionBtn, { borderColor: c.text }]}>
+        <TouchableOpacity
+          style={[styles.actionBtn, { borderColor: c.text }]}
+          onPress={onShareCrash}
+        >
           <Text style={[styles.actionText, { color: c.text }]}>Share</Text>
         </TouchableOpacity>
       </View>
